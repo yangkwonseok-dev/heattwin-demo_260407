@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>HeatTwin MVP</title>
+
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.139.1/Build/Cesium/Cesium.js"></script>
+  <link
+    href="https://cesium.com/downloads/cesiumjs/releases/1.139.1/Build/Cesium/Widgets/widgets.css"
+    rel="stylesheet"
+  />
+
+  <style>
+    html, body, #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+    }
+
+    .panel {
+      position: absolute;
+      top: 15px;
+      left: 15px;
+      z-index: 100;
+      background: rgba(255,255,255,0.95);
+      padding: 14px;
+      border-radius: 12px;
+      width: 280px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+    }
+
+    .panel h3 {
+      margin: 0 0 8px 0;
+      font-size: 18px;
+    }
+
+    .panel p {
+      margin: 6px 0;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .control-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #ddd;
+}
+
+.control-box label {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+}
+#legend {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  background: rgba(255,255,255,0.9);
+  padding: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  z-index: 100;
+}
+
+#legend span {
+  display:inline-block;
+  width:12px;
+  height:12px;
+  margin-right:5px;
+}
+
+.red { background:red; }
+.orange { background:orange; }
+.yellow { background:yellow; }
+  </style>
+</head>
+<body>
+  <div id="cesiumContainer"></div>
+
+  <div class="panel">
+    <h3>HeatTwin MVP</h3>
+    <p>1. 3D 건물 보기</p>
+    <p>2. 열위험 포인트 보기</p>
+    <p>3. 점 클릭 시 설명 팝업 보기</p>
+    <p><b>토큰만 바꾸면 바로 실행됩니다.</b></p>
+
+    <div class="control-box">
+  <label>날짜 선택</label>
+  <select id="dateSelect">
+    <option value="today">오늘</option>
+    <option value="heatwave">폭염일</option>
+  </select>
+
+  <label>레이어</label>
+  <button onclick="toggleZones()">위험영역 ON/OFF</button>
+</div>
+  </div>
+  <div id="legend">
+  <h4>HeatTwin 위험도</h4>
+  <div><span class="red"></span> 매우 위험</div>
+  <div><span class="orange"></span> 관리 필요</div>
+  <div><span class="yellow"></span> 관찰 대상</div>
+</div>
+
+<script>
+(async function () {
+
+  Cesium.Ion.defaultAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI2NDY1N2IyMS1iOGUxLTQyMzUtYWRhNy03NDk3YWM3NGUzMTciLCJpZCI6MzkyNzYxLCJpYXQiOjE3NzE2ODgzMTJ9.bAM-c4PeNOJtfJIA4cI66rJuYkr3AiNgnKHe9vqBRqw";
+
+  const viewer = new Cesium.Viewer("cesiumContainer", {
+    terrain: Cesium.Terrain.fromWorldTerrain(),
+    animation: false,
+    timeline: false
+  });
+
+  const imageryProvider = await Cesium.IonImageryProvider.fromAssetId(2);
+  viewer.imageryLayers.addImageryProvider(imageryProvider);
+
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(126.80, 37.65, 12000),
+    orientation: {
+      pitch: Cesium.Math.toRadians(-50)
+    }
+  });
+
+  const buildingTileset = await Cesium.createOsmBuildingsAsync();
+  viewer.scene.primitives.add(buildingTileset);
+
+  const response = await fetch("heatzones.json");
+  const heatZones = await response.json();
+
+  let zonesVisible = true;
+
+  function renderZones(mode = "today") {
+    viewer.entities.removeAll();
+
+    heatZones.forEach(zone => {
+      
+const flat = zone.positions.flat();
+
+const centerLon =
+  zone.positions.reduce((sum, p) => sum + p[0], 0) / zone.positions.length;
+
+const centerLat =
+  zone.positions.reduce((sum, p) => sum + p[1], 0) / zone.positions.length;
+
+const desc = `
+  <h3>${zone.name}</h3>
+  <p><b>등급:</b> ${zone.level}</p>
+  <p><b>모드:</b> ${mode === "heatwave" ? "폭염일" : "오늘"}</p>
+  <p><b>추천 조치:</b> ${zone.action}</p>
+`;
+
+const zoneEntity = viewer.entities.add({
+  name: zone.name,
+  description: desc
+});
+        let scale = 1;
+
+if (zone.color === "RED") scale = 1.4;
+if (zone.color === "ORANGE") scale = 1.0;
+if (zone.color === "YELLOW") scale = 0.7;
+
+if (mode === "heatwave") {
+  scale *= 1.5;
+}
+
+      // 🔴 polygon
+      
+
+// 🔥 heatmap (진짜 퍼지는 구조)
+
+if (zone.color === "YELLOW") {
+
+  viewer.entities.add({
+  parent: zoneEntity,
+  position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat),
+  ellipse: {
+    semiMinorAxis: 300 * scale,
+    semiMajorAxis: 300 * scale,
+    material: Cesium.Color.YELLOW.withAlpha(0.15)
+  }
+});
+
+}
+
+if (zone.color === "ORANGE") {
+
+  viewer.entities.add({
+  parent: zoneEntity,
+  position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat),
+    ellipse: {
+      semiMinorAxis: 350 * scale,
+      semiMajorAxis: 350 * scale,
+      material: Cesium.Color.ORANGE.withAlpha(0.2)
+    }
+  });
+
+  viewer.entities.add({
+  parent: zoneEntity,
+  position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat),
+    ellipse: {
+      semiMinorAxis: 200 * scale,
+      semiMajorAxis: 200 * scale,
+      material: Cesium.Color.ORANGE.withAlpha(0.35)
+    }
+  });
+
+}
+
+if (zone.color === "RED") {
+
+  viewer.entities.add({
+  parent: zoneEntity,
+  position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat),
+    ellipse: {
+      semiMinorAxis: 450 * scale,
+      semiMajorAxis: 450 * scale,
+      material: Cesium.Color.RED.withAlpha(0.15)
+    }
+  });
+
+  viewer.entities.add({
+  parent: zoneEntity,
+  position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat),
+    ellipse: {
+      semiMinorAxis: 300 * scale,
+      semiMajorAxis: 300 * scale,
+      material: Cesium.Color.RED.withAlpha(0.25),
+height: 0,
+outline: false
+    }
+  });
+
+  viewer.entities.add({
+  parent: zoneEntity,
+  position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat),
+    ellipse: {
+      semiMinorAxis: 150 * scale,
+      semiMajorAxis: 150 * scale,
+      material: Cesium.Color.RED.withAlpha(0.45)
+    }
+  });
+
+}
+viewer.entities.add({
+  parent: zoneEntity,
+  polygon: {
+          hierarchy: Cesium.Cartesian3.fromDegreesArray(flat),
+          material: Cesium.Color.fromCssColorString(zone.color.toLowerCase()).withAlpha(0.15),
+          height: 0,
+          extrudedHeight: 15
+        }
+      });
+
+      // 🏷️ 라벨
+      viewer.entities.add({
+  parent: zoneEntity,
+  position: Cesium.Cartesian3.fromDegrees(centerLon, centerLat, 120),
+  label: {
+          text: `${zone.level}\n${zone.name}\n${zone.action}`,
+          font: "bold 16px sans-serif",
+          fillColor: Cesium.Color.YELLOW,
+          outlineColor: Cesium.Color.BLACK,
+          outlineWidth: 4,
+          showBackground: true,
+          backgroundColor: Cesium.Color.BLACK.withAlpha(0.7),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY
+        }
+      });
+
+    });
+  }
+
+  window.toggleZones = function () {
+    zonesVisible = !zonesVisible;
+
+    viewer.entities.values.forEach(e => {
+      e.show = zonesVisible;
+    });
+  };
+
+  document.getElementById("dateSelect").addEventListener("change", e => {
+    renderZones(e.target.value);
+  });
+  viewer.screenSpaceEventHandler.setInputAction(function (click) {
+
+  const picked = viewer.scene.pick(click.position);
+
+  if (!picked || !picked.id) return;
+
+  const entity = picked.id;
+
+  // 👉 이름 있는 엔티티만 선택
+  if (entity.name) {
+    viewer.selectedEntity = entity;
+
+    viewer.flyTo(entity, {
+      duration: 1.2
+    });
+  }
+
+}, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+  renderZones();
+
+})();
+</script>
+</body>
+</html>
